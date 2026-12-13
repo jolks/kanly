@@ -629,6 +629,8 @@ main:has(> .graph-wrap) { max-width: none; }
 .gn.gone { opacity: 0 !important; pointer-events: none; }
 /* a kanji drawn only in a node's own graph: it comes once the nodes have glided to their places, as the arrows do */
 .gn.leaf { animation: leaf .3s .6s backwards; } @keyframes leaf { from { opacity: 0; } }
+/* the other parts of the tile under the pointer, there while it is: they do not answer the pointer, which stays on the tile */
+.gn.extra, .gl.extra { pointer-events: none; animation: leaf .15s backwards; }
 .gl { transition: opacity .3s; }
 .graph.moving .gl { opacity: 0; transition: none; }
 /* a node is a square tile, as a kanji is everywhere else. One marker each: its edge says kanji (solid) or part (dashed),

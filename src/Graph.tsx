@@ -278,6 +278,25 @@ const Scene = memo(function Scene({ view, store, hot, focus }: { view: View; sto
   const near = useMemo(() => new Set(hot ? links.filter(l => l.source.id === hot || l.target.id === hot).flatMap(l => [l.source.id, l.target.id]) : []), [hot, view])
   const fans = useMemo(() => new Set(links.map(l => l.source.id)), [view])
   const over = quiet && hot ? graph().nodes.get(hot) : undefined
+  /* A node's own graph has what the node is built from and what it builds; of a tile it builds (語 in the graph of 言)
+  only the parts that are in this graph are there. While the pointer is on such a tile its other parts are shown too
+  (吾), each with its arrow: in the column of the nearest of its parts that are shown, the step before the tile, in
+  the free places nearest the tile's own height, a row apart from every tile there. They are gone when the pointer
+  leaves and do not answer it. */
+  const extra = useMemo(() => {
+    if (quiet || !hot || hot === focus || !at.has(hot)) return []
+    const g = graph(), [hx, hy] = at.get(hot)!
+    const parts: Part[] = g.nodes.has(hot) ? (g.into.get(hot) ?? []).map(l => ({ part: l.source, pos: l.pos, sound: l.sound })) : g.leaf.get(hot) ?? []
+    const there = parts.flatMap(p => at.has(p.part.id) ? [at.get(p.part.id)![0]] : [])
+    const x = there.length ? Math.max(...there) : hx - OSTEP
+    const taken = [...at.values()].filter(p => Math.abs(p[0] - x) < OX / 2).map(p => p[1])
+    return parts.filter(p => !at.has(p.part.id)).sort((a, b) => (POS.get(a.part.id) ?? 1e9) - (POS.get(b.part.id) ?? 1e9)).map(p => {
+      let y = hy
+      for (let k = 0; taken.some(t => Math.abs(t - y) < OY - 1); k++) y = hy + (k % 2 ? -1 : 1) * Math.ceil((k + 1) / 2) * OY / 2
+      taken.push(y)
+      return { id: p.part.id, x, y, hx, hy }
+    })
+  }, [hot, view, focus])
   useLayoutEffect(() => {
     const els = root.current!.querySelectorAll<SVGGElement>(':scope > .gn')
     const moves = ALL().flatMap((n, i) => {
@@ -322,6 +341,12 @@ const Scene = memo(function Scene({ view, store, hot, focus }: { view: View; sto
         const [x, y] = at.get(n.id)!
         return <g key={n.id} data-c={n.id} className={'gn leaf ' + standing(store, n.id, 'm') + (KANJI[n.id] ? '' : ' part') + (n.id === hot || near.has(n.id) ? ' hot' : '') + (n.id === focus ? ' focus' : '')} transform={`translate(${x.toFixed(1)},${y.toFixed(1)})`}>{tile(store, n.id)}</g>
       })}
+      {/* the parts of the tile under the pointer that this graph has not: an arrow each, as straight as the others */}
+      {extra.map(e => {
+        const a = e.x + S + 1, b = e.hx - S - 5, m = ((a + b) / 2).toFixed(1)
+        return <g key={'x' + e.id} className="gl hot extra"><path d={`M${a},${e.y.toFixed(1)}C${m},${e.y.toFixed(1)} ${m},${e.hy.toFixed(1)} ${b - 3},${e.hy.toFixed(1)}L${b},${e.hy.toFixed(1)}`} markerEnd="url(#arrow)" /></g>
+      })}
+      {extra.map(e => <g key={'x' + e.id} className={'gn hot extra ' + standing(store, e.id, 'm') + (KANJI[e.id] ? '' : ' part')} transform={`translate(${e.x.toFixed(1)},${e.y.toFixed(1)})`}>{tile(store, e.id)}</g>)}
       {/* the whole graph: one count, of the node under the pointer, over its neighbours */}
       {over && over.ends.length > 0 && <g className="over" transform={`translate(${at.get(over.id)![0].toFixed(1)},${at.get(over.id)![1].toFixed(1)})`}>{count(over, true)}</g>}
     </g>
