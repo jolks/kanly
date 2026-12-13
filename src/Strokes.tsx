@@ -1,15 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { WIDEST, outline } from './brush'
-import { Glyph } from './Card'
+import { outline } from './brush'
 import { track } from './track'
 import { loadPace } from './prefs'
 
-/** How an element is drawn (KanjiVG): strokes in order as SVG paths in a 109 × 109 box, each the line through the
- * middle of a stroke, and t, the kind of each stroke, one character a stroke; a part taken from inside a kanji
- * carries the box around it, [x, y, side]. A stroke is shown as a brush leaves it, by its kind (brush.ts). */
-type Drawing = { d: string[]; t?: string; box?: [number, number, number] }
+/** How an element is drawn (scripts/hand/lines.json): strokes in order as SVG paths in a 109 × 109 box, each the line
+ * through the middle of a stroke, written by hand on Klee One's glyph (the strokes and their order are KanjiVG's); t,
+ * the kind of each stroke, and e, how it meets the others, one character a stroke each; w, how wide a stroke is; a
+ * part drawn where it lies inside a kanji carries the box around it, [x, y, side]. A stroke is shown as a brush
+ * leaves it, by its kind and its ends (brush.ts). */
+type Drawing = { d: string[]; t: string; e: string; w: number; box?: [number, number, number] }
 
-// 850 kB gzipped, in a file of its own: asked for as the app starts (main.tsx), before the new version of everything
+// 320 kB gzipped, in a file of its own: asked for as the app starts (main.tsx), before the new version of everything
 // else is, so that it is there by the first kanji or soon after, then kept
 let all: Record<string, Drawing> | null = null
 let loading: Promise<Record<string, Drawing>> | null = null
@@ -27,8 +28,14 @@ export function useDrawing(el: string): Drawing | null | undefined {
 const viewBox = (g: Drawing) => g.box ? g.box.join(' ') + ' ' + g.box[2] : '0 0 109 109'
 // a path may open with a relative m (頃, 慣, 貫...): at the start it means the same as M
 const start = (d: string) => d.match(/^[Mm]\s*(-?[\d.]+)[ ,](-?[\d.]+)/)!.slice(1).map(Number)
+/** The parts of a stroke the brush draws one after another: one, or two where it is pressed anew behind a corner
+ * (氏, 糸: the path has a second M). Each is a line of its own in the animation: in one path all would move at once. */
+const runs = (d: string) => d.split(/(?=M)/).map(r => r.trim()).filter(Boolean)
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-const shapes = (g: Drawing) => g.d.map((d, i) => outline(d, g.t?.[i]))
+const shapes = (g: Drawing) => g.d.map((d, i) => outline(d, g.t[i], g.w, g.e[i]))
+/** What a line drawn over a stroke has to cover to show all of it (the animation): the widest it gets, and the
+ * corner of its slanted start. */
+const widest = (g: Drawing) => g.w * 1.5
 /** A name for the shapes of one drawing on the page, to refer to them by (clip-path, use). */
 const useName = () => 'k' + useId().replace(/[^a-zA-Z0-9]/g, '')
 
@@ -45,27 +52,26 @@ export function Animated({ el, className }: { el: string; className?: string }) 
     if (reduced()) return
     let t = 0
     const slow = loadPace()
+    const wide = g ? widest(g) : 0
     const anims = paths.map(p => {
       const len = p.getTotalLength()
       const ms = (50 + len * 1.4) * slow  // a stroke across the box takes about a fifth of a second, at the speed set (settings)
       // the gap is longer than the stroke and the line starts a little before it: its round end would show otherwise
-      p.style.strokeDasharray = `${len} ${len + 2 * WIDEST}`
-      const a = p.animate([{ strokeDashoffset: len + WIDEST }, { strokeDashoffset: 0 }], { duration: ms, delay: t, fill: 'both', easing: 'ease-in-out' })
+      p.style.strokeDasharray = `${len} ${len + 2 * wide}`
+      const a = p.animate([{ strokeDashoffset: len + wide }, { strokeDashoffset: 0 }], { duration: ms, delay: t, fill: 'both', easing: 'ease-in-out' })
       t += ms + 30 * slow
       return a
     })
     return () => anims.forEach(a => a.cancel())
   }, [g, run, el])
   // while the drawings are on their way the place is kept empty: a kanji is never shown in a font in place of its
-  // drawing, on a card or in a question. Every kanji has a drawing; eight rare parts have none (亍 帀 亏 𢦏 冃 丽 廌 杀)
-  // and are text
-  if (g === undefined) return <svg className={'drawn ' + (className ?? '')} aria-hidden />
-  if (!g) return <span className={className}><Glyph el={el} /></span>
+  // drawing, on a card or in a question. Every kanji and every part has a drawing
+  if (!g) return <svg className={'drawn ' + (className ?? '')} aria-hidden />
   return (
     <svg ref={ref} className={'drawn ' + (className ?? '')} viewBox={viewBox(g)} onClick={() => { track('replay', { el }); setRun(run + 1) }} role="img" aria-label={`${el}, drawn stroke by stroke; click to replay`}>
       <defs>{shapes(g).map((s, i) => <clipPath key={i} id={name + i}><path d={s} /></clipPath>)}</defs>
       {shapes(g).map((s, i) => <path key={'g' + i} className="ghost" d={s} />)}
-      {g.d.map((d, i) => <path key={'i' + i + '-' + run} className="ink" d={d} strokeWidth={WIDEST + 2} clipPath={`url(#${name + i})`} />)}
+      {g.d.flatMap((d, i) => runs(d).map((r, j) => <path key={'i' + i + '-' + j + '-' + run} className="ink" d={r} strokeWidth={widest(g) + 2} clipPath={`url(#${name + i})`} />))}
     </svg>
   )
 }

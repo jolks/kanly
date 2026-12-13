@@ -409,51 +409,15 @@ def place(trees: dict) -> Counter:
     return how
 
 
-def path_box(ds: list[str]) -> tuple[float, float, float, float]:
-    """Bounding box of the points and control points of SVG paths (KanjiVG uses M, C, c, S, s)."""
-    xs, ys = [], []
-    for d in ds:
-        x = y = 0.0
-        for cmd, args in re.findall(r"([MmCcSsLl])([^MmCcSsLl]*)", d):
-            nums = [float(n) for n in re.findall(r"-?\d*\.?\d+(?:e-?\d+)?", args)]
-            step = {"m": 2, "l": 2, "c": 6, "s": 4}[cmd.lower()]
-            for i in range(0, len(nums) - step + 1, step):
-                pts = list(zip(nums[i:i + step:2], nums[i + 1:i + step:2]))
-                if cmd.islower():
-                    pts = [(x + px, y + py) for px, py in pts]
-                xs += [p[0] for p in pts]
-                ys += [p[1] for p in pts]
-                x, y = pts[-1]
-    return min(xs), min(ys), max(xs), max(ys)
-
-
-def load_strokes(wanted: set[str]) -> dict[str, dict]:
-    """How each wanted element is drawn: its strokes as SVG paths in drawing order (KanjiVG's -s1, -s2, …), in a
-    109 × 109 box. A part with no entry of its own (𠂇, 䒑) is taken from the first kanji drawing it whole, with
-    the box around it. With them the kind of each stroke, one character a stroke (KanjiVG's type: ㇐ ㇑ ㇒ ㇏ ㇔ ㇚ …,
-    the first where it gives two, ㇐ where it gives none): by it a stroke is drawn ending in a stop, a hook or a
-    sweep (src/brush.ts)."""
-    by_n = lambda ps: sorted(ps, key=lambda p: int(p.get("id").rsplit("-s", 1)[1]))
-    order = lambda ps: [p.get("d") for p in by_n(ps)]
-    kinds = lambda ps: "".join(k if "㇀" <= (k := (p.get(KVG + "type") or "㇐")[0]) <= "㇣" else "㇐" for p in by_n(ps))
-    out, inside = {}, {}
-    for k in ET.parse(gzip.open(RAW / "kanjivg-20260714.xml.gz")).getroot().iter("kanji"):
-        kid = k.get("id")
-        if "-" in kid:
-            continue
-        ch = chr(int(kid.split("_")[1], 16))
-        if ch in wanted:
-            out[ch] = {"d": order(k.iter("path")), "t": kinds(k.iter("path"))}
-        for g in k.iter("g"):
-            el = g.get(KVG + "element")
-            if el in wanted and el not in inside and not g.get(KVG + "part") and el != ch:
-                inside[el] = (order(g.iter("path")), kinds(g.iter("path")))
-    for el, (ds, ts) in inside.items():
-        if el not in out and ds:
-            x0, y0, x1, y1 = path_box(ds)
-            side = max(x1 - x0, y1 - y0) + 12
-            out[el] = {"d": ds, "t": ts, "box": [round((x0 + x1 - side) / 2, 1), round((y0 + y1 - side) / 2, 1), round(side, 1)]}
-    return out
+def load_strokes(wanted: set[str]) -> tuple[dict[str, dict], list[str]]:
+    """How each wanted element is drawn (scripts/hand/lines.json): d, its strokes in drawing order as SVG paths in a
+    109 × 109 box, each the line through the middle of a stroke, written by hand on Klee One's glyph (a stroke the
+    brush presses anew behind a corner starts again there, with a second M); t, the kind of each stroke, one
+    character a stroke (㇐ ㇑ ㇒ ㇏ ㇔ ㇚ …); e, how each meets the others, one character a stroke (src/brush.ts); w,
+    how wide the strokes are; box, for a part drawn where it lies inside a kanji, the square around it. The strokes
+    and their order are KanjiVG's. Also returned: the wanted elements that have no drawing."""
+    lines = json.loads((ROOT / "scripts" / "hand" / "lines.json").read_text())
+    return {el: lines[el] for el in sorted(wanted) if el in lines}, sorted(wanted - set(lines))
 
 
 STROKES = {"丿", "丨", "丶", "亅", "乙"}  # single strokes: parts of the tree, but nothing to learn
@@ -872,8 +836,9 @@ def main() -> None:
     }, ensure_ascii=False, separators=(",", ":")))
 
     # how each kanji and part is drawn, for the stroke order animation; loaded by the app only when shown
-    strokes = load_strokes(set(order) | set(joyo))
+    strokes, undrawn = load_strokes(set(order) | set(joyo))
     app.joinpath("strokes.json").write_text(json.dumps(strokes, ensure_ascii=False, separators=(",", ":")))
+    print(f"drawings: {len(strokes)} written by hand on Klee One; none for {''.join(undrawn)}")
     drawn = {ch: len(strokes[ch]["d"]) if ch in strokes else 0 for ch in joyo}
     build_faces(order, app)
 
