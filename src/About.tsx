@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { COMP, D, KANJI, gloss, kata } from './data'
 import type { Aspect, Store } from './srs'
 import { KanjiTip, mainReadings } from './Card'
-import { BEGINNER, Phi, byLevel, lam, levelOf, mu, reach, temp } from './levels'
+import { BEGINNER, Phi, byLevel, lam, levelOf, mu, placementAnswers, reach, temp } from './levels'
 
 type Open = (el: string) => void
 type Cov = ReturnType<typeof reach>
@@ -85,7 +85,7 @@ function LevelChart({ store }: { store: Store }) {
   const right = (a: NonNullable<Store['answers']>[number], of?: Aspect) => of === 'm' ? a[1] : of === 'r' ? a[2] ?? a[1] : a[1] && (a[2] ?? 1)
   const dots = (of?: Aspect) => {
     const bins = new Map<number, [number, number]>()
-    for (const a of store.answers ?? []) {
+    for (const a of placementAnswers(store)) {
       const b = Math.floor(levelOf(a[0], lam(store)) / 100)
       const [k, c] = bins.get(b) ?? [0, 0]
       bins.set(b, [k + right(a, of), c + 1])
@@ -158,7 +158,7 @@ export function About({ store, open }: { store: Store; open: Open }) {
           <section>
             <h2>Your level</h2>
             <LevelChart store={store} />
-            <p>About {es.length > 1 ? `${r10(es[0].mu)} kanji by ${es[0].name} and ${r10(es[1].mu)} by ${es[1].name}` : `${r10(m)} kanji`}, from your quiz answers{(store.answers ?? []).length > 0 && ' (the dots)'}.
+            <p>About {es.length > 1 ? `${r10(es[0].mu)} kanji by ${es[0].name} and ${r10(es[1].mu)} by ${es[1].name}` : `${r10(m)} kanji`}, from {placementAnswers(store).length ? 'your quiz answers (the dots)' : 'your chosen level'}.
               Around {es.length > 1 ? `the ${r10(m)}th` : 'it'}: <span className="edge jp"><Kanji s={byLevel(lam(store)).slice(edge - 5, edge + 5)} open={open} /></span></p>
           </section>
         </div>

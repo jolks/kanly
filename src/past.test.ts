@@ -108,3 +108,12 @@ it.runIf(EXPORT)('reads an export', async () => {
   }
   console.log('answers with the two apart:', s.answers?.filter(a => a.length === 3).length, 'of', s.answers?.length)
 })
+
+it('recovers committed word grades once, using the corrected outcome', () => {
+  const store: Store = { v: 2, cards: {}, log: [{ id: '本', t: 3, ok: true }] }
+  const evs = [quiz(1, 'review', '本', false, true, { word: '日本' }),
+    { e: 'overrule', t: 2 }, quiz(4, 'review', '本', false, false, { word: '本日' })]
+  const s = read(store, evs)
+  expect(s.vocabulary).toEqual({ 日本: { right: 1, attempts: 1, last: 3 } })
+  expect(read(s, evs)).toBe(s)
+})

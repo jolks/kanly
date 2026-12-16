@@ -4,7 +4,9 @@ import { events, setEvents, track } from './track'
 import { notes, setNotes } from './notes'
 import { useEffect, useRef, useState } from 'react'
 import { applyTheme, loadTheme, type Theme } from './theme'
-import { BREADTH, LEVELS, T, known, startAt } from './levels'
+import { BREADTH } from './difficulty'
+import { LEVELS, known, startAt } from './levels'
+import { KanjiCount } from './KanjiCount'
 import { applyKana, loadKana, loadPace, savePace } from './prefs'
 
 const r10 = (x: number) => Math.max(0, Math.round(x / 10) * 10)
@@ -22,14 +24,14 @@ const Switch = ({ on, flip, label }: { on: boolean; flip: (on: boolean) => void;
 /** A window to set the level in: the official lists as a table, from the fewest kanji to the most, the one set marked,
  * and under them a number of one's own. A click on a row, or Enter on a number, sets it and closes the window; Escape
  * or a click outside closes it with nothing changed. */
-function Levels({ set, close, begin }: { set: number; close: () => void; begin: (l: { mu: number; T: number; label?: string }) => void }) {
+function Levels({ set, count, close, begin }: { set: number; count?: number; close: () => void; begin: (l: { mu: number; T: number; label?: string }) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
   const take = (l: { mu: number; T: number; label?: string }) => { begin(l); close() }
   return (
     <dialog className="levels" ref={ref} onClose={close} onClick={e => { if (e.target === ref.current) close() }}>
       <h3>Set your level</h3>
-      <p className="said">About how many kanji you know already. Your answers adjust it from there.</p>
+      <p className="said">Choose a starting point again. Only new answers will adjust your level. Your cards, notes and history stay saved.</p>
       <table>
         <tbody>
           {LEVELS.map((l, i) => { const [name, n] = l.label.split(', '); return (
@@ -37,13 +39,9 @@ function Levels({ set, close, begin }: { set: number; close: () => void; begin: 
               <td><button>{name}</button></td><td>{n ?? 'none yet'}</td><td>{i === set && 'set'}</td>
             </tr>
           ) })}
-          <tr>
-            <td>your own number</td>
-            <td><input className="num" type="number" min={0} max={2136} step={50} placeholder="1200" aria-label="about how many kanji you know"
-              onKeyDown={e => { if (e.key === 'Enter' && e.currentTarget.value) take({ mu: +e.currentTarget.value, T }) }} /> kanji</td><td />
-          </tr>
         </tbody>
       </table>
+      <KanjiCount choose={take} initial={count} />
       <button className="lk" onClick={close}>cancel</button>
     </dialog>
   )
@@ -66,9 +64,9 @@ export function Settings({ store, onReplace, autoSpeak, setAutoSpeak }: { store:
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [pace, setPace] = useState(loadPace)
   const [kana, setKana] = useState(loadKana)
-  /** Another starting level, off the list or a number of one's own: logged when it is another than the one set. */
+  /** Re-selecting the same level also resets the fit. */
   const begin = (l: { mu: number; T: number; label?: string }) => {
-    if (l.mu !== store.start?.mu) track('start', { mu: l.mu, ...(l.label && { level: l.label.split(', ')[0] }), in: 'settings' })
+    track('start', { reset: true, mu: l.mu, ...(l.label && { level: l.label.split(', ')[0] }), in: 'settings' })
     onReplace(startAt(store, l))
   }
   const care = store.care ?? MEANING
@@ -107,8 +105,8 @@ export function Settings({ store, onReplace, autoSpeak, setAutoSpeak }: { store:
       <span className="l gap">Your level</span>
       <span className="c gap">
         {/* one run of text, so that the three stand on one line whatever their sizes */}
-        <span className="run">{level(store)}{store.start && <span className="said">set to {listed >= 0 ? LEVELS[listed].label.split(', ')[0] : `${r10(store.start.mu)} kanji`}</span>}<button className="lk" onClick={() => setPick(true)}>change</button></span>
-        {pick && <Levels set={store.start ? listed : 0}close={() => setPick(false)} begin={begin} />}
+        <span className="run">{level(store)}{store.start && <span className="said">set to {listed >= 0 ? LEVELS[listed].label.split(', ')[0] : `${r10(store.start.mu)} kanji`}</span>}<button className="lk" onClick={() => setPick(true)}>set level again</button></span>
+        {pick && <Levels set={store.start ? listed : 0} count={listed < 0 ? store.start?.mu : undefined} close={() => setPick(false)} begin={begin} />}
       </span>
       <span className="l">Next kanji</span>
       <span className="c">

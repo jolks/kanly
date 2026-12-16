@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { KANJI } from './data'
-import { GUESS, LEVELS, levelOf, startAt, update, upcoming } from './levels'
+import { GUESS, LEVELS, levelOf, startAt, update } from './levels'
+import { upcoming } from './scheduler'
 import { knewIt, learn, type Store } from './srs'
 
 /** A simulated learner: knows the `truth` easiest kanji in the order mixed by λ, and guesses when not (1 in 16 right). */

@@ -1,8 +1,16 @@
 import { expect, it } from 'vitest'
 import { KANJI } from './data'
-import { DELTA, LEVELS, Q_ASK, Q_BEST, Q_MIN, RHO, lnCard, lnNew, marks, next, pOf, reach, standing, startAt, update } from './levels'
-import { ask } from './words'
+import { DELTA, Q_ASK, Q_MIN, lnCard, lnNew } from './difficulty'
+import { LEVELS, marks, pOf, reach, standing, startAt, update } from './levels'
+import { ask, next } from './scheduler'
 import { B, DAY, MIN, S0, S1, answer, asked, held, meet, missedFor, recall, status, weakest, type Mem, type Store } from './srs'
+
+// Effort model used only by the review interval simulation.
+const RHO = 0.3
+const effortOf = (q: number) => q + (1 - q) * RHO
+/** The recall lost, q*, at which asking a card gains the most memory per effort (for the record: the queue asks sooner). */
+const Q_BEST = Array.from({ length: 99 }, (_, i) => (i + 1) / 100)
+  .reduce((best, q) => (1 - q) * Math.log(1 + B * q) / effortOf(q) > (1 - best) * Math.log(1 + B * best) / effortOf(best) ? q : best, 0.01)
 
 it('a memory lasts longer after each recall, the more the nearer it was to forgotten', () => {
   const c: Mem = { s: S0, t: 0 }
@@ -60,9 +68,9 @@ function study(days: number, budget: number, skip: number, knows: number, pick: 
   return { learned: cards.length, readable, reviews, failed: failed / Math.max(1, reviews), easy: easy / Math.max(1, reviews) }
 }
 
-/** The queue as in levels.ts, for a recall lost `at` which a card's turn comes and a width δ: the card or the new kanji with the largest weight. */
+/** The queue as in scheduler.ts, for a recall lost `at` which a card's turn comes and a width δ: the card or the new kanji with the largest weight. */
 const queue = (at: number, delta: number): Pick => (cards, fNew, now) => {
-  let best = -1, top = fNew > 0 ? lnNew(fNew, 1, 1) : -Infinity
+  let best = -1, top = fNew > 0 ? lnNew(fNew) : -Infinity
   cards.forEach((c, i) => { const v = lnCard(c.f, 1 - recall(c, now), delta, at); if (v > top) { top = v; best = i } })
   return best
 }
@@ -117,8 +125,8 @@ it('one queue reads more text for the same effort than the ladder of fixed inter
 it('a card comes up as its recall falls to the asking point, and long before that against nothing', () => {
   expect(Q_BEST).toBeGreaterThan(0.15)
   expect(Q_BEST).toBeLessThan(0.25)
-  expect(lnCard(0.01, Q_ASK)).toBeCloseTo(lnNew(0.01, 1, 1), 6)       // at its moment: as much as a new kanji written as often
-  expect(lnCard(0.01, 0.005)).toBeLessThan(lnNew(0.01 / 50, 1, 1))    // long before it: not even against one 50 times rarer
+  expect(lnCard(0.01, Q_ASK)).toBeCloseTo(lnNew(0.01), 6)       // at its moment: as much as a new kanji written as often
+  expect(lnCard(0.01, 0.005)).toBeLessThan(lnNew(0.01 / 50))    // long before it: not even against one 50 times rarer
 })
 
 it('remembers a kanji\'s meaning and its reading apart, each moved by its own answer', () => {
@@ -155,12 +163,12 @@ it('remembers a kanji\'s meaning and its reading apart, each moved by its own an
   expect(marks(part, '亻')).toBe('known')
 })
 
-it('does not ask again what was just answered right: who knows every kanji shown runs out of questions, not into a loop', () => {
+it('does not ask again what was just answered right: even when every answer is correct', () => {
   for (const l of LEVELS) {
     let s = startAt({ cards: {}, log: [] }, l), now = 0, last = ''
     for (let i = 0; i < 80; i++) {
       const a = ask(s, now)
-      if (!a) break
+      if (!a) throw new Error(l.label)
       expect(a.el, l.label).not.toBe(last)
       last = a.el
       s = a.kind === 'new' ? meet(s, a.el, now, true, true, KANJI[a.el] ? update(s, a.el, true, true) : {}, pOf(s, a.el)) : answer(s, a.el, true, true, now)

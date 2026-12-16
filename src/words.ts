@@ -1,36 +1,42 @@
 import { KANJI, reads, type Word } from './data'
-import { next, standing } from './levels'
-import { status, type Kind, type Store } from './srs'
+import { placementAnswers, standing } from './levels'
+import { difficulty } from './difficulty'
+import { answer, status, type Store } from './srs'
 
-/*
-A kanji whose memory has reached a day (srs.ts), of its meaning and of its reading both, is asked again through a word: the word is shown, its reading and
-its meaning are typed, each moving its own memory. Recognising 語 among four meanings is easy long after 日本語 can no longer be read; the word
-is what a reader meets. A kanji with a shorter memory, just learned or just missed, is asked by itself, as when it
-was learned. The answer moves the kanji's own card, so words add no cards: they are the form its question takes.
-*/
 const isHan = (c: string) => /\p{Script=Han}/u.test(c) || c === '々'  // 𠮟 too, outside the usual block
 
-/** The word to review a kanji by: one of its card's words written in kanji alone, two or more (日本, 先生, 今日), all of
- * them seen or assumed known; in the card's order of use, a different one each review. None: the kanji is asked by itself. */
-export function reviewWord(s: Store, id: string): Word | undefined {
-  const k = KANJI[id], c = s.cards[id]
-  if (!k || !c || status(s, id) !== 'known') return
-  const fit = k.words.filter((w, i) => [...w.w].length >= 2 && [...w.w].every(ch => isHan(ch) && (ch === id || ch === '々' || standing(s, ch) !== 'new'))
-    && k.words.findIndex(x => x.w === w.w) === i)  // a word with two readings (紅葉 こうよう, もみじ) once
-  return fit.length ? fit[c.reps % fit.length] : undefined
+/** First typed attempt, both fields correct. Logistic fit on 945 first attempts
+ * (Dec 2026), including accepted corrections. Skill = smoothed first-kanji accuracy.
+ * Recompute the prior as skill changes, then mix in this word's own answers. */
+export function wordPredictor(s: Store) {
+  const answers = placementAnswers(s)
+  const skill = (2 + answers.reduce((n, [, m, r]) => n + m * (r ?? m), 0)) / (5 + answers.length)
+  return (w: Word) => {
+    const logOdds = -4.881 + 5.524 * skill + 0.129 * Math.log1p(w.f)
+    const prior = 1 / (1 + Math.exp(-logOdds))
+    const h = s.vocabulary?.[w.w], weight = difficulty.priorAttempts
+    return (weight * prior + (h?.right ?? 0)) / (weight + (h?.attempts ?? 0))
+  }
 }
 
-/** The kinds of question, each asked unless turned off on the learn screen (Store.off). */
-export const KINDS: Kind[] = ['new', 'review', 'words']
-export const asks = (s: Store, k: Kind) => !s.off?.includes(k)
+/** Count the final grade, after any correction. The same spelling can occur on several cards. */
+export function answerWord(s: Store, id: string, word: string, meaning: boolean, reading: boolean, now: number): Store {
+  const h = s.vocabulary?.[word]
+  const result = { attempts: (h?.attempts ?? 0) + 1, right: (h?.right ?? 0) + +(meaning && reading), last: now }
+  return { ...answer(s, id, meaning, reading, now), vocabulary: { ...s.vocabulary, [word]: result } }
+}
 
-/** What to ask now and how, among the kinds left on: the item of the largest weight (next, in levels.ts) of those.
- * Without words every card is asked by itself, whatever its memory; without review only the cards that have a word
- * to be asked by come up. */
-export function ask(s: Store, now: number): { el: string; kind: Kind } | undefined {
-  const review = asks(s, 'review'), words = asks(s, 'words')
-  const hit = next(s, now, s.tau ?? 0, { fresh: asks(s, 'new'), card: review ? undefined : id => words && !!reviewWord(s, id) })
-  return hit && { el: hit.el, kind: !hit.seen ? 'new' : words && reviewWord(s, hit.el) ? 'words' : 'review' }
+/** Each compound appears once. Its alternative readings are accepted when graded. */
+export function* eligibleWords(s: Store, id: string): Generator<Word> {
+  const k = KANJI[id]
+  if (!k || status(s, id) !== 'known') return
+  const seen = new Set<string>()
+  for (const word of k.words) {
+    if (seen.has(word.w)) continue
+    seen.add(word.w)
+    const chars = [...word.w]
+    if (chars.length >= 2 && chars.every(ch => isHan(ch) && (ch === id || ch === '々' || standing(s, ch) !== 'new'))) yield word
+  }
 }
 
 /** The card's entries for a word as written: more than one when it has two readings, and either is right. */

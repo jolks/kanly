@@ -1,6 +1,6 @@
 import { KANJI } from './data'
-import { DAY, KEY, S0, asked, empty, type Answer, type Card, type Mem, type Store } from './srs'
-import { posterior, start } from './levels'
+import { DAY, KEY, S0, asked, empty, type Answer, type Card, type Mem, type Store, type WordHistory } from './srs'
+import { placementAnswers, posterior, start } from './levels'
 import { events, type Ev } from './track'
 
 /*
@@ -81,8 +81,31 @@ function again(saved: Saved, qs: Asked[] = []): Card {
   return m && r ? { ...c, m, r } : c
 }
 
+/** Older saves have the spelling in quiz events and the final grade in the
+ * review log. Match only committed answers, including accepted corrections. */
+function recoverVocabulary(s: Store, evs: Ev[]): Store {
+  if (s.vocabulary || !evs.length) return s
+  const vocabulary: Record<string, WordHistory> = {}
+  let i = 0, quiz: Ev | undefined
+  for (const { id, t, ok } of s.log) {
+    while (i < evs.length && evs[i].t <= t) {
+      const e = evs[i++]
+      if (e.e === 'quiz') quiz = e
+    }
+    if (quiz?.el === id && typeof quiz.word === 'string' && KANJI[id]?.words.some(w => w.w === quiz?.word)) {
+      const h = vocabulary[quiz.word] ??= { attempts: 0, right: 0, last: 0 }
+      h.attempts++
+      h.right += +ok
+      h.last = t
+    }
+    quiz = undefined
+  }
+  return Object.keys(vocabulary).length ? { ...s, vocabulary } : s
+}
+
 /** A store as saved or exported by any version, with the answers logged along with it. */
 export function read(s: Store, evs: Ev[] = []): Store {
+  s = recoverVocabulary(s, evs)
   if (s.v === 2) return s
   const qs = quizzes(evs)
   const cards = Object.fromEntries(Object.entries(s.cards as Record<string, Saved>).map(([id, c]) => [id, again(c, qs.get(id))]))
@@ -91,7 +114,8 @@ export function read(s: Store, evs: Ev[] = []): Store {
     const q = qs.get(a[0])?.[0]
     return a.length === 2 && q?.first && +(q.meaning && q.reading) === a[1] ? [a[0], q.meaning ? 1 : 0, q.reading ? 1 : 0] : a
   })
-  return { ...s, cards, ...(answers?.length && { answers, ...posterior(start(s), answers) }), v: 2 }
+  const active = placementAnswers({ ...s, answers })
+  return { ...s, cards, answers, ...(active.length && posterior(start(s), active)), v: 2 }
 }
 
 /** What is saved in this browser. What an earlier version saved is kept as it was, under its own key, if there is room. */
