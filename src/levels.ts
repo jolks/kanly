@@ -1,9 +1,8 @@
-import { COMP, D, KANJI, ORDER, POS, type Tree } from './data'
-import { challenge, usefulness } from './difficulty'
-import { B, held, missedFor, recall, status, type Answer, type Aspect, type Status, type Store } from './srs'
+import { COMP, D, KANJI, ORDER } from './data'
+import { recall, status, type Answer, type Aspect, type Status, type Store } from './srs'
 
 /*
-What to learn next, at any level.
+Estimate prior kanji knowledge from the chosen level and subsequent first attempts.
 
 Every kanji has a difficulty rank, 0 for the one learners know first, in an order that mixes the curriculum and
 frequency (λ, see LAMBDAS; both fitted in build_data.py).
@@ -38,7 +37,6 @@ exp(−n / LEAD) as likely as none (LEAD = 300); 20 answers with the meaning rig
 apart by hundreds (levels.test.ts).
 */
 export const T = 260
-export const RHO = 0.3
 export const BEGINNER = -450
 
 /** Starting points: each official list as a Fermi sea, its edge and blur fitted in build_data.py
@@ -47,13 +45,6 @@ export const LEVELS: { label: string; mu: number; T: number }[] = [
   { label: 'beginner', mu: BEGINNER, T },
   ...D.levels.official.map(o => ({ label: `${o.name}, ${o.n} kanji`, mu: o.mu, T: o.T })),
 ]
-export const BREADTH: { label: string; tau: number }[] = [
-  { label: 'closest fit first', tau: 0 },
-  { label: 'a little more varied', tau: 0.25 },
-  { label: 'varied', tau: 0.5 },
-  { label: 'very varied', tau: 1 },
-]
-
 /** Two orders of difficulty, both ranks: by curriculum (`level`, what courses teach first) and by frequency
  * (`flevel`, what reading meets first: 俺 and 誰 are taught late but met early). A learner's order is a mix,
  * λ = 0 the curriculum, 1 frequency, fitted from her answers with μ and T. Ranks keep μ the number known for any λ. */
@@ -81,112 +72,12 @@ export function logPhi(z: number): number {
 export const Phi = (z: number) => Math.exp(logPhi(z))
 export const pKnown = (el: string, mu: number, t = T, lam = LAMBDA) => Phi((mu - levelOf(el, lam)) / t)
 
-/** Fixed noise per kanji, the same every visit, so the upcoming list does not jump around. */
-const gumbel = (el: string, seed: number) => {
-  let h = 2166136261 ^ seed
-  for (const c of el) h = Math.imul(h ^ c.codePointAt(0)!, 16777619)
-  const u = ((h >>> 0) + 0.5) / 2 ** 32
-  return -Math.log(-Math.log(u))
-}
-
-const walk = (t: Tree, out: Set<string>) => { out.add(t.el); t.kids.forEach(k => walk(k, out)) }
-
 /** How many kanji were known before: meaning and reading both, or the one asked for (of). */
 export const mu = (s: Store, of?: Aspect) => (of && s.mus ? s.mus[of] : s.mu) ?? BEGINNER
 export const temp = (s: Store) => s.T ?? T
 export const lam = (s: Store) => s.lam ?? LAMBDA
 /** p(known) for this learner: meaning and reading both, or the one asked for (of). */
 export const pOf = (s: Store, el: string, of?: Aspect) => pKnown(el, mu(s, of), temp(s), lam(s))
-
-/*
-One queue. What is asked next is one item, never seen or seen before: the one with the largest weight, in logs plus
-τ g as above.
-
-Reviews use weighted recall of meaning and reading. Their frequency weight is the same as for
-a new item at the target. They are discounted exponentially until recall has fallen by Q_ASK.
-
-Why q̂ and not the recall at which a question does the most for the memory: a recall at chance 1 − q multiplies
-the memory time by 1 + B q, so the memory gained per effort, (1 − q) ln(1 + B q) / (q + (1 − q) ρ), peaks at
-q* ≈ 0.2 (Q_BEST). But a learner comes back once a day, not at the best moment, and what waits a day at q = 0.2
-is often gone.
-*/
-const effortOf = (q: number, teach = 1) => q * teach + (1 - q) * RHO
-/** The recall lost, q*, at which asking a card gains the most memory per effort (for the record: the queue asks sooner). */
-export const Q_BEST = Array.from({ length: 99 }, (_, i) => (i + 1) / 100)
-  .reduce((best, q) => (1 - q) * Math.log(1 + B * q) / effortOf(q) > (1 - best) * Math.log(1 + B * best) / effortOf(best) ? q : best, 0.01)
-/** The recall lost at which a card's turn comes, and how sharply it is put off before that. */
-export const Q_ASK = 0.07
-export const DELTA = 0.01
-/** A card is not asked at all until this much of its recall is lost. Being put off is a factor, e^(−q̂/δ) at the
- * least, and a card written a thousand times more often than anything new still won with it: someone who knew every
- * kanji shown was asked 俺 again and again, each right answer at full recall changing nothing. When the queue is empty,
- * ask() in words.ts switches to extra practice. */
-export const Q_MIN = 0.01
-/** A card missed again and again is asked at longer and longer waits: its weight is divided by (1 + missed for / time
- * since it was asked)^SPACING, so the next wait is of the order of the time it has been missed for, and the waits grow
- * about as 1, 2, 4, 8 … with no steps set. Asked every minute, a reading missed was right 40% of the time, then 32%,
- * then 20%: the minute's drill taught nothing, and took the place of every new kanji. */
-export const SPACING = 2
-
-/** At the target difficulty, the same base weight as a due review. */
-export const lnNew = (f: number) => usefulness(f * 1e6)
-/** ln of the weight of a card of use f whose recall has fallen by q. */
-export const lnCard = (f: number, q: number, delta = DELTA, at = Q_ASK) => lnNew(f) - Math.max(0, at - q) / delta + Math.log(1 + Math.max(0, q - at))
-
-/** The use of reading an item: a kanji's share of the kanji in text; for a part, that of the most written kanji it is in. */
-const use = (el: string) => KANJI[el]?.freq ?? Math.max(0, ...(COMP[el]?.usedIn ?? []).map(c => KANJI[c]?.freq ?? 0))
-
-/** What to ask now: a card (seen: true) or the next new item. `of` narrows the choice, the weights unchanged:
- * no new items (fresh: false), or only the cards `card` lets through. */
-export function next(s: Store, now: number, tau = s.tau ?? 0, of: { fresh?: boolean; card?: (id: string) => boolean } = {}): { el: string; seen: boolean } | undefined {
-  const { els, w } = of.fresh === false ? { els: [], w: -Infinity } : fresh(s, tau, 1)
-  let best = '', top = -Infinity
-  for (const c of Object.values(s.cards)) {
-    if (of.card && !of.card(c.id)) continue
-    // the noise changes with every answer, or the same card would be favoured for good
-    const q = 1 - held(c, now, s.care)
-    if (q < Q_MIN) continue
-    const v = lnCard(use(c.id), q) - SPACING * Math.log(1 + missedFor(c) / Math.max(1, now - c.m.t)) + tau * gumbel(c.id, (s.seed ?? 0) + c.reps + 1)
-    if (v > top) { top = v; best = c.id }
-  }
-  if (best && (top > w || !els.length)) return { el: best, seen: true }
-  return els.length ? { el: els[0], seen: false } : undefined
-}
-
-/** The next few items to learn: a kanji, preceded by the parts it needs that are likely new. */
-export const upcoming = (s: Store, tau: number, n = 9): string[] => fresh(s, tau, n).els
-
-/** The same, with the weight of the first kanji among them (−∞ when there is nothing left to learn). */
-function fresh(s: Store, tau: number, n: number): { els: string[]; w: number } {
-  const m = mu(s), t = temp(s), l = lam(s)
-  const seen = new Set(Object.keys(s.cards))
-  const shapes = new Set<string>()
-  seen.forEach(id => KANJI[id] ? walk(KANJI[id].tree, shapes) : shapes.add(id))
-  const known = (el: string) => shapes.has(el) || pKnown(el, m, t, l) >= 0.5
-  const out: string[] = []
-  let first = -Infinity
-  while (out.length < n) {
-    let best = '', top = -Infinity
-    for (const [ch, k] of Object.entries(KANJI)) {
-      if (seen.has(ch)) continue
-      const z = (m - levelOf(ch, l)) / t
-      // Beginners have no reachable frontier yet. Start by frequency.
-      const fit = m <= 0 ? 0 : challenge(logPhi(z), logPhi(-z))
-      const w = lnNew(k.freq) + fit + tau * gumbel(ch, s.seed ?? 0)
-      if (w > top) { top = w; best = ch }
-    }
-    if (!best) break
-    if (!out.length) first = top
-    const parts = new Set<string>()
-    walk(KANJI[best].tree, parts)
-    // a part that is not a kanji gets its own card only for beginners, and only if it recurs: 卜 (上 外 占 …)
-    const need = [...parts].filter(el => el !== best && POS.has(el) && !seen.has(el) && !known(el) && (KANJI[el] || (m <= BEGINNER && (COMP[el]?.usedIn.length ?? 0) >= 2)))
-      .sort((a, b) => POS.get(a)! - POS.get(b)!)
-    for (const el of [...need, best]) { out.push(el); seen.add(el) }
-    walk(KANJI[best].tree, shapes)
-  }
-  return { els: out.slice(0, n), w: first }
-}
 
 export const MUS = Array.from({ length: 241 }, (_, i) => -1600 + 20 * i)
 export const TS = [50, 70, 100, 150, 230, 340, 500, 700]  // wider would let a few careless answers blur everything
@@ -271,7 +162,7 @@ export const startAt = (s: Store, l: { mu: number; T: number }, now = Date.now()
 /** After a kanji's first quiz, its meaning right or not, its reading right or not: the new posterior. */
 export function update(s: Store, el: string, meaning: boolean, reading = meaning): Pick<Store, 'mu' | 'T' | 'lam' | 'mus' | 'answers'> {
   const answers: Answer[] = [...(s.answers ?? []), [el, meaning ? 1 : 0, reading ? 1 : 0]]
-  return { ...posterior(start(s), answers.slice(s.placement?.from ?? 0)), answers }
+  return { ...posterior(start(s), placementAnswers({ ...s, answers })), answers }
 }
 
 /** How an item stands with this learner, by its meaning or its reading (of), or by the weaker of the two. With a card:

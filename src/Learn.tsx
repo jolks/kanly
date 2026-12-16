@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { KANJI, ORDER } from './data'
 import { meet, type Kind, type Store } from './srs'
-import { LEVELS, lam, mu, pOf, startAt, update, upcoming } from './levels'
-import { KINDS, ask, asks } from './words'
+import { LEVELS, lam, mu, pOf, startAt, update } from './levels'
+import { KINDS, ask, asks, upcoming } from './scheduler'
 import { track } from './track'
 import { Card, Glyph, KanjiTip, mainReadings } from './Card'
 import { Quiz, type Result } from './Quiz'
 import { KanjiCount } from './KanjiCount'
 import { Review } from './Review'
+import { WordQuiz } from './WordQuiz'
+import { answerWord } from './words'
 
 type Props = { store: Store; setStore: (s: Store) => void; open: (el: string) => void; autoSpeak: boolean }
 
-/** One stream: what is asked is the item, new or seen before, with the most gain per effort (next, in levels.ts).
+/** One stream: what is asked is the item, new or seen before, selected by the scheduler.
  * It is chosen when the one before is done and kept while it is being answered: the chances move with the clock.
  * At the bottom, the kinds of question (new, review, words), each on or off: the stream is what is left on. They are
  * there while a question is open and gone once it is answered (style.css): the room is the card's. */
@@ -25,7 +27,7 @@ export function Learn({ store, setStore, open, autoSpeak }: Props) {
     setStore(s)
     if (!cur || !asks(s, cur.kind)) setCur(ask(s, Date.now()))
   }
-  const left = useMemo(() => upcoming(store, store.tau ?? 0), [store.cards, store.mu, store.T, store.tau])
+  const left = useMemo(() => cur?.kind === 'new' ? upcoming(store, store.tau ?? 0) : [], [cur, store])
   /** The level picked on the first screen. */
   const begin = (l: { mu: number; T: number; label?: string }) => {
     track('start', { mu: l.mu, level: l.label?.split(', ')[0], in: 'learn' })
@@ -56,7 +58,12 @@ export function Learn({ store, setStore, open, autoSpeak }: Props) {
     <div className="learn">
       {!cur ? <div className="empty">{store.off?.length ? 'Nothing to ask.' : Object.keys(store.cards).length < ORDER.length ? 'Nothing to ask now.' : `All ${ORDER.length} items learned.`}</div>
         : cur.kind === 'new' ? <Fresh key={cur.el} el={cur.el} store={store} open={open} autoSpeak={autoSpeak} done={done} then={then} />
-        : <Review key={cur.el + cur.kind + store.cards[cur.el]?.reps} id={cur.el} byWord={cur.kind === 'words'} store={store} open={open} autoSpeak={autoSpeak} done={done} />}
+        : cur.kind === 'words' ? <div className="review">
+          <WordQuiz key={cur.el + store.cards[cur.el].reps} el={cur.el} w={cur.word} predicted={cur.predicted}
+            card={store.cards[cur.el]} open={open} autoSpeak={autoSpeak}
+            onDone={(meaning, reading) => done(answerWord(store, cur.el, cur.word.w, meaning, reading, Date.now()))} />
+        </div>
+        : <Review key={cur.el + store.cards[cur.el].reps} id={cur.el} store={store} open={open} autoSpeak={autoSpeak} done={done} />}
       {/* a click leaves the focus where it was (a field being typed in); a key on a toggle is the toggle's alone,
           not an answer to the question above */}
       <div className="kinds" onKeyDown={e => e.stopPropagation()}>

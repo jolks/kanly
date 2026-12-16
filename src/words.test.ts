@@ -2,7 +2,10 @@ import { expect, it } from 'vitest'
 import { KANJI } from './data'
 import { standing, startAt } from './levels'
 import { answer, knewIt, learn, type Store } from './srs'
-import { answerWord, wordProbability, accepted, ask, entries, glosses, meant, readAs, reviewWord } from './words'
+import { answerWord, wordPredictor, accepted, entries, glosses, meant, readAs } from './words'
+import { ask, reviewWord as selectWord } from './scheduler'
+
+const reviewWord = (s: Store, el: string) => selectWord(s, el)?.word
 
 const blank: Store = { cards: {}, log: [] }
 
@@ -95,7 +98,9 @@ it('asks only the kinds of question left on: new, a card by itself, a card throu
   const s: Store = { ...base, cards: { ...base.cards, 本: { ...base.cards['本'], m: { s: 3, t: 0 }, r: { s: 3, t: 0 }, reps: 3 } } }
   const off = (...off: Store['off'] & {}) => ask({ ...s, off }, now)
   expect(off()?.kind).not.toBe('new')  // both long forgotten: a card before anything new
-  expect(off('new', 'review')).toEqual({ el: '本', kind: 'words' })
+  const pick = off('new', 'review')
+  expect(pick).toMatchObject({ el: '本', kind: 'words' })
+  if (pick?.kind === 'words') expect(pick.predicted).toBe(wordPredictor(s)(pick.word))
   expect(off('new', 'words')?.kind).toBe('review')
   expect(off('review', 'words')?.kind).toBe('new')
   expect(off('new', 'review', 'words')).toBeUndefined()
@@ -110,12 +115,12 @@ it('asks only the kinds of question left on: new, a card by itself, a card throu
 it('blends general skill with the final grades of the word across cards', () => {
   const s = knewIt(knewIt(blank, '日', 0), '本', 0)
   const w = KANJI['本'].words.find(w => w.w === '日本')!
-  const prior = wordProbability(s, w)
-  expect(wordProbability({ ...s, answers: [['本', 1, 1]] }, w)).toBeGreaterThan(prior)
+  const prior = wordPredictor(s)(w)
+  expect(wordPredictor({ ...s, answers: [['本', 1, 1]] })(w)).toBeGreaterThan(prior)
   const once = answerWord(s, '日', w.w, true, true, 1)
-  expect(wordProbability(once, w)).toBeCloseTo((3 * prior + 1) / 4)
+  expect(wordPredictor(once)(w)).toBeCloseTo((3 * prior + 1) / 4)
   const twice = answerWord(once, '本', w.w, true, false, 2)
-  expect(wordProbability(twice, w)).toBeCloseTo((3 * prior + 1) / 5)
+  expect(wordPredictor(twice)(w)).toBeCloseTo((3 * prior + 1) / 5)
   expect(twice.vocabulary?.['日本']).toEqual({ right: 1, attempts: 2, last: 2 })
 })
 
@@ -138,5 +143,5 @@ it('starts an advanced learner above overdue beginner cards without deleting the
   expect(ask(advanced, now)?.kind).toBe('new')
   expect(ask({ ...advanced, off: ['new'] }, now)?.kind).toBe('review')
   const w = KANJI['本'].words.find(w => w.w === '日本')!
-  expect(wordProbability(advanced, w)).toBe(wordProbability(startAt(blank, prior, now), w))
+  expect(wordPredictor(advanced)(w)).toBe(wordPredictor(startAt(blank, prior, now))(w))
 })

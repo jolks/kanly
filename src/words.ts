@@ -1,26 +1,22 @@
 import { KANJI, reads, type Word } from './data'
-import { next, pOf, placementAnswers, standing } from './levels'
-import { challenge, difficulty, usefulness } from './difficulty'
-import { answer, status, type Kind, type Store } from './srs'
+import { placementAnswers, standing } from './levels'
+import { difficulty } from './difficulty'
+import { answer, status, type Store } from './srs'
 
-/*
-A kanji whose memory has reached a day (srs.ts), of its meaning and of its reading both, is asked again through a word: the word is shown, its reading and
-its meaning are typed, each moving its own memory. Recognising 語 among four meanings is easy long after 日本語 can no longer be read; the word
-is what a reader meets. A kanji with a shorter memory, just learned or just missed, is asked by itself, as when it
-was learned. The answer moves the kanji's own card, so words add no cards: they are the form its question takes.
-*/
 const isHan = (c: string) => /\p{Script=Han}/u.test(c) || c === '々'  // 𠮟 too, outside the usual block
 
 /** First typed attempt, both fields correct. Logistic fit on 945 first attempts
  * (Dec 2026), including accepted corrections. Skill = smoothed first-kanji accuracy.
  * Recompute the prior as skill changes, then mix in this word's own answers. */
-export function wordProbability(s: Store, w: Word) {
+export function wordPredictor(s: Store) {
   const answers = placementAnswers(s)
   const skill = (2 + answers.reduce((n, [, m, r]) => n + m * (r ?? m), 0)) / (5 + answers.length)
-  const logOdds = -4.881 + 5.524 * skill + 0.129 * Math.log1p(w.f)
-  const prior = 1 / (1 + Math.exp(-logOdds))
-  const h = s.vocabulary?.[w.w], weight = difficulty.priorAttempts
-  return (weight * prior + (h?.right ?? 0)) / (weight + (h?.attempts ?? 0))
+  return (w: Word) => {
+    const logOdds = -4.881 + 5.524 * skill + 0.129 * Math.log1p(w.f)
+    const prior = 1 / (1 + Math.exp(-logOdds))
+    const h = s.vocabulary?.[w.w], weight = difficulty.priorAttempts
+    return (weight * prior + (h?.right ?? 0)) / (weight + (h?.attempts ?? 0))
+  }
 }
 
 /** Count the final grade, after any correction. The same spelling can occur on several cards. */
@@ -30,52 +26,17 @@ export function answerWord(s: Store, id: string, word: string, meaning: boolean,
   return { ...answer(s, id, meaning, reading, now), vocabulary: { ...s.vocabulary, [word]: result } }
 }
 
-/** Rank eligible compounds by fit, resting recently asked words while alternatives exist. */
-export function reviewWord(s: Store, id: string): Word | undefined {
-  const k = KANJI[id], c = s.cards[id]
-  if (!k || !c || status(s, id) !== 'known') return
-  const fit = k.words.filter((w, i) => [...w.w].length >= 2 && [...w.w].every(ch => isHan(ch) && (ch === id || ch === '々' || standing(s, ch) !== 'new'))
-    && k.words.findIndex(x => x.w === w.w) === i)  // a word with two readings (紅葉 こうよう, もみじ) once
-  const since = s.log.at(-6)?.t ?? -Infinity
-  let best: Word | undefined, top = -Infinity, oldest = Infinity
-  for (const w of fit) {
-    const p = wordProbability(s, w)
-    const score = usefulness(w.f) + challenge(Math.log(p), Math.log1p(-p))
-    const last = s.vocabulary?.[w.w]?.last
-    const recent = last !== undefined && last >= since ? last : -Infinity
-    if (recent < oldest || (recent === oldest && score > top)) {
-      best = w
-      top = score
-      oldest = recent
-    }
+/** Each compound appears once. Its alternative readings are accepted when graded. */
+export function* eligibleWords(s: Store, id: string): Generator<Word> {
+  const k = KANJI[id]
+  if (!k || status(s, id) !== 'known') return
+  const seen = new Set<string>()
+  for (const word of k.words) {
+    if (seen.has(word.w)) continue
+    seen.add(word.w)
+    const chars = [...word.w]
+    if (chars.length >= 2 && chars.every(ch => isHan(ch) && (ch === id || ch === '々' || standing(s, ch) !== 'new'))) yield word
   }
-  return best
-}
-
-/** The kinds of question, each asked unless turned off on the learn screen (Store.off). */
-export const KINDS: Kind[] = ['new', 'review', 'words']
-export const asks = (s: Store, k: Kind) => !s.off?.includes(k)
-
-/** What to ask now and how, among the kinds left on: the item of the largest weight (next, in levels.ts) of those.
- * Without words every card is asked by itself, whatever its memory; without review only the cards that have a word
- * to be asked by come up. */
-export function ask(s: Store, now: number): { el: string; kind: Kind } | undefined {
-  const review = asks(s, 'review'), words = asks(s, 'words')
-  const eligible = (id: string) => review || (words && !!reviewWord(s, id))
-  const fresh = asks(s, 'new')
-  // An old beginner backlog can outrank almost every advanced question. Leave those
-  // cards available in review-only practice and when new material runs out.
-  const due = (id: string) => {
-    if (fresh && s.placement && s.cards[id].m.t < s.placement.at && pOf(s, id) > 0.9) return false
-    return eligible(id)
-  }
-  let hit = next(s, now, s.tau ?? 0, { fresh, card: due })
-  // Out of unseen items and nothing due. Keep practising the least recently asked eligible card.
-  if (!hit && (review || words)) {
-    const oldest = Object.values(s.cards).sort((a, b) => a.m.t - b.m.t).find(c => eligible(c.id))
-    if (oldest) hit = { el: oldest.id, seen: true }
-  }
-  return hit && { el: hit.el, kind: !hit.seen ? 'new' : words && reviewWord(s, hit.el) ? 'words' : 'review' }
 }
 
 /** The card's entries for a word as written: more than one when it has two readings, and either is right. */

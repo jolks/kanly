@@ -1,8 +1,16 @@
 import { expect, it } from 'vitest'
 import { KANJI } from './data'
-import { DELTA, LEVELS, Q_ASK, Q_BEST, Q_MIN, RHO, lnCard, lnNew, marks, next, pOf, reach, standing, startAt, update } from './levels'
-import { ask } from './words'
+import { DELTA, Q_ASK, Q_MIN, lnCard, lnNew } from './difficulty'
+import { LEVELS, marks, pOf, reach, standing, startAt, update } from './levels'
+import { ask, next } from './scheduler'
 import { B, DAY, MIN, S0, S1, answer, asked, held, meet, missedFor, recall, status, weakest, type Mem, type Store } from './srs'
+
+// Effort model used only by the review interval simulation.
+const RHO = 0.3
+const effortOf = (q: number) => q + (1 - q) * RHO
+/** The recall lost, q*, at which asking a card gains the most memory per effort (for the record: the queue asks sooner). */
+const Q_BEST = Array.from({ length: 99 }, (_, i) => (i + 1) / 100)
+  .reduce((best, q) => (1 - q) * Math.log(1 + B * q) / effortOf(q) > (1 - best) * Math.log(1 + B * best) / effortOf(best) ? q : best, 0.01)
 
 it('a memory lasts longer after each recall, the more the nearer it was to forgotten', () => {
   const c: Mem = { s: S0, t: 0 }
@@ -60,7 +68,7 @@ function study(days: number, budget: number, skip: number, knows: number, pick: 
   return { learned: cards.length, readable, reviews, failed: failed / Math.max(1, reviews), easy: easy / Math.max(1, reviews) }
 }
 
-/** The queue as in levels.ts, for a recall lost `at` which a card's turn comes and a width δ: the card or the new kanji with the largest weight. */
+/** The queue as in scheduler.ts, for a recall lost `at` which a card's turn comes and a width δ: the card or the new kanji with the largest weight. */
 const queue = (at: number, delta: number): Pick => (cards, fNew, now) => {
   let best = -1, top = fNew > 0 ? lnNew(fNew) : -Infinity
   cards.forEach((c, i) => { const v = lnCard(c.f, 1 - recall(c, now), delta, at); if (v > top) { top = v; best = i } })

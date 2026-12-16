@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { KANJI } from './data'
-import { GUESS, LAMBDAS, LEAD, MUS, Phi, SLIP, TS, levelOf, pKnown, pOf, posterior, reach, standing, startAt, update, upcoming } from './levels'
+import { GUESS, LAMBDAS, LEAD, MUS, Phi, SLIP, TS, levelOf, pKnown, pOf, posterior, reach, standing, startAt, update } from './levels'
+import { ask, upcoming } from './scheduler'
 import { knewIt, learn, meet, type Answer, type Store } from './srs'
 
 const empty: Store = { cards: {}, log: [] }
@@ -191,4 +192,15 @@ it('starts inference over even when the learner selects the same prior again', (
   const clean = update(old, '鬱', true, false)
   expect(next).toMatchObject({ mu: clean.mu, mus: clean.mus, T: clean.T, lam: clean.lam })
   expect(next.answers).toEqual([['駅', 0, 0], ['鬱', 1, 0]])
+})
+
+it('keeps the first question and the preview in sync across levels and breadth settings', () => {
+  for (const mu of [-450, 62, 978, 1584, 2197, 3100]) {
+    for (const tau of [0, 0.25, 0.5, 1]) {
+      const s = { ...empty, mu, tau, seed: 123 }
+      const preview = upcoming(s, tau, 12)
+      expect(ask(s, 0)).toEqual({ kind: 'new', el: preview[0] })
+      expect(new Set(preview).size).toBe(12)
+    }
+  }
 })

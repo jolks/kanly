@@ -23,7 +23,7 @@ and an answer moves the s of what it was about:
 
 What is just learned starts at S0, ten minutes; what the first quiz found known at one to eight months, longer the
 surer the level was that it would be known. There are no due dates and no steps: what is asked next, new or old, is
-chosen in levels.ts from these chances, by the same weight as a new kanji; a card's turn comes by a weighted average of its
+chosen in scheduler.ts from these chances, by the same weight as a new kanji; a card's turn comes by a weighted average of its
 two memories, and a question about it asks both.
 */
 export const S0 = 10 / 1440
