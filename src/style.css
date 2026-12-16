@@ -373,7 +373,10 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 .levels tr:has(button) { cursor: pointer; }
 .levels tr.on button { color: var(--accent); }
 @media (hover: hover) { .levels tr:has(button):hover td:first-child { text-decoration: underline; text-underline-offset: 3px; } }
-.levels .num { width: 64px; }
+.kanji-count { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.kanji-count .num { width: 74px; }
+.levels .kanji-count { margin-bottom: 18px; }
+.start .kanji-count { justify-content: center; margin: 6px 0; }
 @media (hover: hover) { .settings .lk:hover { color: var(--ink); } }
 /* what is done with the progress: words underlined as links are, the one that forgets it all in red */
 .settings .acts { gap: 20px; }

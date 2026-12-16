@@ -25,8 +25,6 @@ describe('levels', () => {
     const focused = new Set(upcoming(s, 0, 30)), wide = upcoming(s, 1, 30)
     console.log('τ=1', wide.map(el => KANJI[el]?.level).join(' '))
     expect(wide.filter(el => focused.has(el)).length).toBeLessThan(15)
-    // nothing is left out for being likely known, but its weight is small: measured, 2 or 3 of the 30 are over 90%
-    // (歳 and 険 at 92% and 91%, both written a lot), none at τ = 0
     expect(wide.filter(el => pKnown(el, 1000, 260) > 0.9).length).toBeLessThan(6)
     expect([...focused].every(el => pKnown(el, 1000, 260) <= 0.9)).toBe(true)
   })
@@ -167,4 +165,30 @@ describe('two edges, of meaning and of reading', () => {
     expect(assumed('m')).toBeGreaterThan(assumed('r') + 200)
     expect(reach(s, 0).meaning).toBeGreaterThan(reach(s, 0).reading + 0.05)
   })
+})
+
+it('keeps common basics out of an advanced queue, even beyond the last rank', () => {
+  for (const [mu, T] of [[1584, 570], [2197, 200], [3100, 50]]) {
+    const queue = upcoming({ cards: {}, log: [], mu, T }, 0, 30)
+    expect(queue).toHaveLength(30)
+    expect(queue.filter(c => '人日大本出見一'.includes(c))).toEqual([])
+    if (mu > 3000) expect(queue.every(c => levelOf(c) > 2000)).toBe(true)
+  }
+})
+
+it('starts inference over even when the learner selects the same prior again', () => {
+  const prior = { mu: 2197, T: 300 }
+  const old = startAt(empty, prior, 1)
+  const wrong = learn(old, '駅', 2, update(old, '駅', false))
+  const reset = startAt(wrong, prior, 3)
+  expect(reset.mu).toBe(2197)
+  expect(reset.T).toBe(200)
+  expect(reset.mus).toBeUndefined()
+  expect(reset.lam).toBeUndefined()
+  expect(reset.cards).toBe(wrong.cards)
+  const resumed = JSON.parse(JSON.stringify(reset))
+  const next = update(resumed, '鬱', true, false)
+  const clean = update(old, '鬱', true, false)
+  expect(next).toMatchObject({ mu: clean.mu, mus: clean.mus, T: clean.T, lam: clean.lam })
+  expect(next.answers).toEqual([['駅', 0, 0], ['鬱', 1, 0]])
 })

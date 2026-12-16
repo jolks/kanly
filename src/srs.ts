@@ -23,7 +23,7 @@ and an answer moves the s of what it was about:
 
 What is just learned starts at S0, ten minutes; what the first quiz found known at one to eight months, longer the
 surer the level was that it would be known. There are no due dates and no steps: what is asked next, new or old, is
-chosen in levels.ts from these chances, by the same weight as a new kanji; a card's turn comes by the weaker of its
+chosen in levels.ts from these chances, by the same weight as a new kanji; a card's turn comes by a weighted average of its
 two memories, and a question about it asks both.
 */
 export const S0 = 10 / 1440
@@ -45,13 +45,17 @@ export type Kind = 'new' | 'review' | 'words'
 /** An answer at a kanji's first quiz: [kanji, meaning right, reading right]; one saved before the two were told apart
  * is [kanji, both right]. */
 export type Answer = [string, 0 | 1, (0 | 1)?]
+/** Typed answers shared across all cards that ask the same written word. */
+export type WordHistory = { right: number; attempts: number; last: number }
+/** The most recent manual placement. Keep older answers for export and per-card history. */
+export type Placement = { from: number; at: number }
 /** start: the level picked; mu, T: how many kanji were known before, meaning and reading both, and how blurred that
  * frontier is, fitted to answers (src/levels.ts); mus: how many by meaning and how many by reading;
  * lam: how much their order follows frequency rather than courses; tau: how wide the choice of the next kanji is;
  * care: how much the meaning counts in a card's turn, the reading the rest (MEANING unless set);
  * off: the kinds of question turned off on the learn screen; v: how it is saved (2: a kanji's meaning and reading
  * remembered apart; earlier ones are read in past.ts). */
-export type Store = { cards: Record<string, Card>; log: LogEntry[]; start?: { mu: number; T: number }; mu?: number; T?: number; lam?: number; mus?: Record<Aspect, number>; answers?: Answer[]; tau?: number; care?: number; seed?: number; off?: Kind[]; v?: 2 }
+export type Store = { placement?: Placement; vocabulary?: Record<string, WordHistory>; cards: Record<string, Card>; log: LogEntry[]; start?: { mu: number; T: number }; mu?: number; T?: number; lam?: number; mus?: Record<Aspect, number>; answers?: Answer[]; tau?: number; care?: number; seed?: number; off?: Kind[]; v?: 2 }
 type Fit = Partial<Pick<Store, 'mu' | 'T' | 'lam' | 'mus' | 'answers'>>
 
 export const KEY = 'kanly/v1'

@@ -6,6 +6,7 @@ import { KINDS, ask, asks } from './words'
 import { track } from './track'
 import { Card, Glyph, KanjiTip, mainReadings } from './Card'
 import { Quiz, type Result } from './Quiz'
+import { KanjiCount } from './KanjiCount'
 import { Review } from './Review'
 
 type Props = { store: Store; setStore: (s: Store) => void; open: (el: string) => void; autoSpeak: boolean }
@@ -26,7 +27,10 @@ export function Learn({ store, setStore, open, autoSpeak }: Props) {
   }
   const left = useMemo(() => upcoming(store, store.tau ?? 0), [store.cards, store.mu, store.T, store.tau])
   /** The level picked on the first screen. */
-  const begin = (l: typeof LEVELS[number]) => { track('start', { mu: l.mu, level: l.label.split(', ')[0], in: 'learn' }); done(startAt(store, l)) }
+  const begin = (l: { mu: number; T: number; label?: string }) => {
+    track('start', { mu: l.mu, level: l.label?.split(', ')[0], in: 'learn' })
+    done(startAt(store, l))
+  }
 
   if (!store.start && !Object.keys(store.cards).length) return (
     <div className="start">
@@ -41,7 +45,8 @@ export function Learn({ store, setStore, open, autoSpeak }: Props) {
           </div>
         ))}
       </div>
-      <p className="sub small">A rough guess is fine. You'll be asked each kanji's meaning and reading.</p>
+      <KanjiCount choose={begin} />
+      <p className="sub small">Start near your level. Your answers fine-tune it. You can set it again in Settings.</p>
       <p className="sub small">Can't read ひらがな (hiragana) or カタカナ (katakana) yet?
         Learn them with <a href="https://p.migdal.pl/vibe-japanese/">my mnemonics app</a>.</p>
     </div>

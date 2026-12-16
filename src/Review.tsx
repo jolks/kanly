@@ -4,7 +4,7 @@ import { answer, weakest } from './srs'
 import { Card, Glyph } from './Card'
 import { Quiz, type Result } from './Quiz'
 import { WordQuiz } from './WordQuiz'
-import { reviewWord } from './words'
+import { answerWord, reviewWord, wordProbability } from './words'
 import { track } from './track'
 import type { Item } from './Learn'
 
@@ -20,7 +20,10 @@ export function Review({ id, byWord, store, open, autoSpeak, done }: Item & { id
   const k = KANJI[id]
   const passed = !!res?.meaning && !!res.reading
   /** A part has a meaning only: one answer. */
-  const grade = (meaning: boolean, reading = meaning) => { if (!k) track('grade', { el: id, ok: meaning }); done(answer(store, id, meaning, reading, Date.now())) }
+  const grade = (meaning: boolean, reading = meaning) => {
+    if (!k) track('grade', { el: id, ok: meaning })
+    done(word ? answerWord(store, id, word.w, meaning, reading, Date.now()) : answer(store, id, meaning, reading, Date.now()))
+  }
   const next = () => grade(!!res?.meaning, !!res?.reading)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -34,7 +37,7 @@ export function Review({ id, byWord, store, open, autoSpeak, done }: Item & { id
     return () => removeEventListener('keydown', key)
   })
   const card = store.cards[id]
-  if (k && word) return <div className="review"><WordQuiz el={id} w={word} card={card} open={open} autoSpeak={autoSpeak} onDone={grade} /></div>
+  if (k && word) return <div className="review"><WordQuiz el={id} w={word} predicted={wordProbability(store, word)} card={card} open={open} autoSpeak={autoSpeak} onDone={grade} /></div>
   if (k && !res) return <div className="review"><Quiz el={id} unknown="forgot" onDone={r => { track('quiz', { in: 'review', el: id, ...r, card, p: weakest(card, Date.now()) }); setRes(r) }} /></div>
   if (!k && !shown) return (
     <div className="review">

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { KANJI } from './data'
 import { standing, startAt } from './levels'
 import { answer, knewIt, learn, type Store } from './srs'
-import { accepted, ask, entries, glosses, meant, readAs, reviewWord } from './words'
+import { answerWord, wordProbability, accepted, ask, entries, glosses, meant, readAs, reviewWord } from './words'
 
 const blank: Store = { cards: {}, log: [] }
 
@@ -40,8 +40,11 @@ it('asks a kanji whose memory has reached a day through a word of known kanji, a
   expect(reviewWord(alone, '本')).toBeUndefined()
   // with 日 seen too, the two words of 日 and 本 alone can be asked, in turn
   const both = two(alone)
-  const at = (reps: number) => reviewWord({ ...both, cards: { ...both.cards, 本: { ...both.cards['本'], reps } } }, '本')?.w
-  expect([at(4), at(5), at(6)]).toEqual(['日本', '本日', '日本'])
+  const first = reviewWord(both, '本')!
+  const once = answerWord(both, '本', first.w, true, true, 1)
+  const second = reviewWord(once, '本')!
+  const twice = answerWord(once, '本', second.w, true, true, 2)
+  expect([first.w, second.w, reviewWord(twice, '本')?.w]).toEqual(['日本', '本日', '日本'])
   // someone who started at N2 knew 本 at the first quiz: its other kanji are assumed known
   const n2 = knewIt(startAt(blank, { mu: 1200, T: 200 }), '本', 0)
   const seen = new Set<string>()
@@ -53,7 +56,7 @@ it('asks a kanji whose memory has reached a day through a word of known kanji, a
     expect([...w.w].every(c => c === '本' || standing(s, c) !== 'new')).toBe(true)
     expect(w.w).toContain('本')
     seen.add(w.w)
-    s = answer(s, '本', true, true, 0)
+    s = answerWord(s, '本', w.w, true, true, i)
   }
   expect(seen.size).toBe(6)
   expect(reviewWord(answer(n2, '本', false, false, 0), '本')).toBeUndefined()  // failed: back to the kanji itself
@@ -102,4 +105,38 @@ it('asks only the kinds of question left on: new, a card by itself, a card throu
   // nothing seen yet: only something new can be asked
   expect(ask({ ...blank, off: ['new'] }, now)).toBeUndefined()
   expect(ask(blank, now)?.kind).toBe('new')
+})
+
+it('blends general skill with the final grades of the word across cards', () => {
+  const s = knewIt(knewIt(blank, '日', 0), '本', 0)
+  const w = KANJI['本'].words.find(w => w.w === '日本')!
+  const prior = wordProbability(s, w)
+  expect(wordProbability({ ...s, answers: [['本', 1, 1]] }, w)).toBeGreaterThan(prior)
+  const once = answerWord(s, '日', w.w, true, true, 1)
+  expect(wordProbability(once, w)).toBeCloseTo((3 * prior + 1) / 4)
+  const twice = answerWord(once, '本', w.w, true, false, 2)
+  expect(wordProbability(twice, w)).toBeCloseTo((3 * prior + 1) / 5)
+  expect(twice.vocabulary?.['日本']).toEqual({ right: 1, attempts: 2, last: 2 })
+})
+
+it('keeps practising in order of last review even when every kanji is fresh in memory', () => {
+  const card = knewIt(blank, '日', 1).cards['日']
+  const cards = Object.fromEntries(Object.keys(KANJI).map(id => [id, { ...card, id }]))
+  const s = { ...blank, cards }
+  const first = ask(s, 2)!
+  expect(first.kind).toBe('words')
+  expect(ask(answer(s, first.el, true, true, 3), 4)?.el).not.toBe(first.el)
+  expect(ask({ ...s, off: ['words'] }, 4)?.kind).toBe('review')
+})
+
+it('starts an advanced learner above overdue beginner cards without deleting them', () => {
+  const beginner = learn(learn(blank, '人', 0), '日', 1)
+  const now = 86400000
+  const prior = { mu: 2197, T: 200 }
+  const advanced = startAt({ ...beginner, answers: [['人', 0, 0], ['日', 0, 0]] }, prior, now)
+  expect(ask(advanced, now)).toEqual(ask(startAt(blank, prior, now), now))
+  expect(ask(advanced, now)?.kind).toBe('new')
+  expect(ask({ ...advanced, off: ['new'] }, now)?.kind).toBe('review')
+  const w = KANJI['本'].words.find(w => w.w === '日本')!
+  expect(wordProbability(advanced, w)).toBe(wordProbability(startAt(blank, prior, now), w))
 })

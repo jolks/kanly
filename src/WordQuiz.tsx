@@ -11,7 +11,7 @@ import { entries, glosses, meant, readAs } from './words'
  * kanji or more and so no one card to go to; each kanji in the word below shows what it is there under a mouse and
  * opens its card when clicked. A meaning marked wrong can be overruled, in the field itself (a synonym the gloss does
  * not list). Enter moves from the reading to the meaning, checks, then goes on. */
-export function WordQuiz({ el, w, card, open, autoSpeak, onDone }: { el: string; w: Word; card: SrsCard; open: (el: string) => void; autoSpeak: boolean; onDone: (meaning: boolean, reading: boolean) => void }) {
+export function WordQuiz({ el, w, predicted, card, open, autoSpeak, onDone }: { el: string; w: Word; predicted: number; card: SrsCard; open: (el: string) => void; autoSpeak: boolean; onDone: (meaning: boolean, reading: boolean) => void }) {
   const [reading, setReading] = useState('')
   const [meaning, setMeaning] = useState('')
   const [res, setRes] = useState<{ w: Word; reading: boolean; meaning: boolean } | null>(null)
@@ -24,7 +24,7 @@ export function WordQuiz({ el, w, card, open, autoSpeak, onDone }: { el: string;
     const hit = readAs(reading, ws)  // 紅葉 is こうよう and もみじ: the one typed is the one whose meaning is asked
     const shown = hit ?? w
     const r = { w: shown, reading: !!hit, meaning: meant(meaning, ...glosses(shown)) }
-    track('quiz', { in: 'review', el, word: w.w, typed: [reading, meaning], reading: r.reading, meaning: r.meaning, ms: [Date.now() - t0.current], card })
+    track('quiz', { in: 'review', el, word: w.w, predicted, typed: [reading, meaning], reading: r.reading, meaning: r.meaning, ms: [Date.now() - t0.current], card })
     setRes(r)
     if (autoSpeak) speak(shown.r)
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()  // a phone's keyboard goes, the answer shows

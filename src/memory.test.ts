@@ -62,7 +62,7 @@ function study(days: number, budget: number, skip: number, knows: number, pick: 
 
 /** The queue as in levels.ts, for a recall lost `at` which a card's turn comes and a width δ: the card or the new kanji with the largest weight. */
 const queue = (at: number, delta: number): Pick => (cards, fNew, now) => {
-  let best = -1, top = fNew > 0 ? lnNew(fNew, 1, 1) : -Infinity
+  let best = -1, top = fNew > 0 ? lnNew(fNew) : -Infinity
   cards.forEach((c, i) => { const v = lnCard(c.f, 1 - recall(c, now), delta, at); if (v > top) { top = v; best = i } })
   return best
 }
@@ -117,8 +117,8 @@ it('one queue reads more text for the same effort than the ladder of fixed inter
 it('a card comes up as its recall falls to the asking point, and long before that against nothing', () => {
   expect(Q_BEST).toBeGreaterThan(0.15)
   expect(Q_BEST).toBeLessThan(0.25)
-  expect(lnCard(0.01, Q_ASK)).toBeCloseTo(lnNew(0.01, 1, 1), 6)       // at its moment: as much as a new kanji written as often
-  expect(lnCard(0.01, 0.005)).toBeLessThan(lnNew(0.01 / 50, 1, 1))    // long before it: not even against one 50 times rarer
+  expect(lnCard(0.01, Q_ASK)).toBeCloseTo(lnNew(0.01), 6)       // at its moment: as much as a new kanji written as often
+  expect(lnCard(0.01, 0.005)).toBeLessThan(lnNew(0.01 / 50))    // long before it: not even against one 50 times rarer
 })
 
 it('remembers a kanji\'s meaning and its reading apart, each moved by its own answer', () => {
@@ -155,12 +155,12 @@ it('remembers a kanji\'s meaning and its reading apart, each moved by its own an
   expect(marks(part, '亻')).toBe('known')
 })
 
-it('does not ask again what was just answered right: who knows every kanji shown runs out of questions, not into a loop', () => {
+it('does not ask again what was just answered right: even when every answer is correct', () => {
   for (const l of LEVELS) {
     let s = startAt({ cards: {}, log: [] }, l), now = 0, last = ''
     for (let i = 0; i < 80; i++) {
       const a = ask(s, now)
-      if (!a) break
+      if (!a) throw new Error(l.label)
       expect(a.el, l.label).not.toBe(last)
       last = a.el
       s = a.kind === 'new' ? meet(s, a.el, now, true, true, KANJI[a.el] ? update(s, a.el, true, true) : {}, pOf(s, a.el)) : answer(s, a.el, true, true, now)

@@ -1,6 +1,7 @@
 import { KANJI, reads, type Word } from './data'
-import { next, standing } from './levels'
-import { status, type Kind, type Store } from './srs'
+import { next, pOf, placementAnswers, standing } from './levels'
+import { challenge, difficulty, usefulness } from './difficulty'
+import { answer, status, type Kind, type Store } from './srs'
 
 /*
 A kanji whose memory has reached a day (srs.ts), of its meaning and of its reading both, is asked again through a word: the word is shown, its reading and
@@ -10,14 +11,45 @@ was learned. The answer moves the kanji's own card, so words add no cards: they 
 */
 const isHan = (c: string) => /\p{Script=Han}/u.test(c) || c === '々'  // 𠮟 too, outside the usual block
 
-/** The word to review a kanji by: one of its card's words written in kanji alone, two or more (日本, 先生, 今日), all of
- * them seen or assumed known; in the card's order of use, a different one each review. None: the kanji is asked by itself. */
+/** First typed attempt, both fields correct. Logistic fit on 945 first attempts
+ * (Dec 2026), including accepted corrections. Skill = smoothed first-kanji accuracy.
+ * Recompute the prior as skill changes, then mix in this word's own answers. */
+export function wordProbability(s: Store, w: Word) {
+  const answers = placementAnswers(s)
+  const skill = (2 + answers.reduce((n, [, m, r]) => n + m * (r ?? m), 0)) / (5 + answers.length)
+  const logOdds = -4.881 + 5.524 * skill + 0.129 * Math.log1p(w.f)
+  const prior = 1 / (1 + Math.exp(-logOdds))
+  const h = s.vocabulary?.[w.w], weight = difficulty.priorAttempts
+  return (weight * prior + (h?.right ?? 0)) / (weight + (h?.attempts ?? 0))
+}
+
+/** Count the final grade, after any correction. The same spelling can occur on several cards. */
+export function answerWord(s: Store, id: string, word: string, meaning: boolean, reading: boolean, now: number): Store {
+  const h = s.vocabulary?.[word]
+  const result = { attempts: (h?.attempts ?? 0) + 1, right: (h?.right ?? 0) + +(meaning && reading), last: now }
+  return { ...answer(s, id, meaning, reading, now), vocabulary: { ...s.vocabulary, [word]: result } }
+}
+
+/** Rank eligible compounds by fit, resting recently asked words while alternatives exist. */
 export function reviewWord(s: Store, id: string): Word | undefined {
   const k = KANJI[id], c = s.cards[id]
   if (!k || !c || status(s, id) !== 'known') return
   const fit = k.words.filter((w, i) => [...w.w].length >= 2 && [...w.w].every(ch => isHan(ch) && (ch === id || ch === '々' || standing(s, ch) !== 'new'))
     && k.words.findIndex(x => x.w === w.w) === i)  // a word with two readings (紅葉 こうよう, もみじ) once
-  return fit.length ? fit[c.reps % fit.length] : undefined
+  const since = s.log.at(-6)?.t ?? -Infinity
+  let best: Word | undefined, top = -Infinity, oldest = Infinity
+  for (const w of fit) {
+    const p = wordProbability(s, w)
+    const score = usefulness(w.f) + challenge(Math.log(p), Math.log1p(-p))
+    const last = s.vocabulary?.[w.w]?.last
+    const recent = last !== undefined && last >= since ? last : -Infinity
+    if (recent < oldest || (recent === oldest && score > top)) {
+      best = w
+      top = score
+      oldest = recent
+    }
+  }
+  return best
 }
 
 /** The kinds of question, each asked unless turned off on the learn screen (Store.off). */
@@ -29,7 +61,20 @@ export const asks = (s: Store, k: Kind) => !s.off?.includes(k)
  * to be asked by come up. */
 export function ask(s: Store, now: number): { el: string; kind: Kind } | undefined {
   const review = asks(s, 'review'), words = asks(s, 'words')
-  const hit = next(s, now, s.tau ?? 0, { fresh: asks(s, 'new'), card: review ? undefined : id => words && !!reviewWord(s, id) })
+  const eligible = (id: string) => review || (words && !!reviewWord(s, id))
+  const fresh = asks(s, 'new')
+  // An old beginner backlog can outrank almost every advanced question. Leave those
+  // cards available in review-only practice and when new material runs out.
+  const due = (id: string) => {
+    if (fresh && s.placement && s.cards[id].m.t < s.placement.at && pOf(s, id) > 0.9) return false
+    return eligible(id)
+  }
+  let hit = next(s, now, s.tau ?? 0, { fresh, card: due })
+  // Out of unseen items and nothing due. Keep practising the least recently asked eligible card.
+  if (!hit && (review || words)) {
+    const oldest = Object.values(s.cards).sort((a, b) => a.m.t - b.m.t).find(c => eligible(c.id))
+    if (oldest) hit = { el: oldest.id, seen: true }
+  }
   return hit && { el: hit.el, kind: !hit.seen ? 'new' : words && reviewWord(s, hit.el) ? 'words' : 'review' }
 }
 
